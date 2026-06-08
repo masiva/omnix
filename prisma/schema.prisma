@@ -1,0 +1,203 @@
+// ============================================
+// OmniX — Prisma Schema
+// Datasource: Supabase PostgreSQL
+// URL'ler prisma.config.ts'te tanımlı
+// Multi-tenant: Her tablo org_id ile izole
+// ============================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Platform {
+  INSTAGRAM
+  FACEBOOK
+  TWITTER
+  LINKEDIN
+  TIKTOK
+  YOUTUBE
+  PINTEREST
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+// ============================================
+// ORGANIZATION — Ajans / Şirket (Multi-tenant kök)
+// ============================================
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  avatarUrl String?  @map("avatar_url")
+  plan      String   @default("free")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  // Relations
+  members Membership[]
+  brands  Brand[]
+
+  @@map("organizations")
+}
+
+// ============================================
+// USER — Kullanıcı (Supabase Auth'a bağlı)
+// ============================================
+
+model User {
+  id         String   @id // Supabase auth.users.id ile aynı
+  email      String   @unique
+  name       String
+  avatarUrl  String?  @map("avatar_url")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  // Relations
+  memberships Membership[]
+  posts       Post[]
+
+  @@map("users")
+}
+
+// ============================================
+// MEMBERSHIP — User ↔ Organization bağlantısı
+// ============================================
+
+model Membership {
+  id     String @id @default(cuid())
+  role   Role   @default(EDITOR)
+  orgId  String @map("org_id")
+  userId String @map("user_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+// ============================================
+// BRAND — Marka (Organization'a bağlı)
+// ============================================
+
+model Brand {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  name      String
+  slug      String
+  color     String   @default("#7c3aed")
+  logoUrl   String?  @map("logo_url")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  // Relations
+  organization   Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  socialAccounts SocialAccount[]
+  posts          Post[]
+
+  @@unique([orgId, slug])
+  @@index([orgId])
+  @@map("brands")
+}
+
+// ============================================
+// SOCIAL ACCOUNT — Sosyal Medya Hesabı (Brand'e bağlı)
+// ============================================
+
+model SocialAccount {
+  id            String   @id @default(cuid())
+  orgId         String   @map("org_id")
+  brandId       String   @map("brand_id")
+  platform      Platform
+  platformUserId String  @map("platform_user_id")
+  username      String
+  displayName   String?  @map("display_name")
+  avatarUrl     String?  @map("avatar_url")
+  accessToken   String?  @map("access_token")
+  refreshToken  String?  @map("refresh_token")
+  tokenExpiresAt DateTime? @map("token_expires_at")
+  isConnected   Boolean  @default(true) @map("is_connected")
+  followerCount Int      @default(0) @map("follower_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  // Relations
+  brand Brand  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  posts Post[]
+
+  @@unique([platform, platformUserId])
+  @@index([orgId])
+  @@index([brandId])
+  @@index([platform])
+  @@map("social_accounts")
+}
+
+// ============================================
+// POST — Gönderi (Brand'e bağlı)
+// ============================================
+
+model Post {
+  id             String     @id @default(cuid())
+  orgId          String     @map("org_id")
+  brandId        String     @map("brand_id")
+  socialAccountId String?   @map("social_account_id")
+  authorId       String     @map("author_id")
+  platform       Platform?
+  status         PostStatus @default(DRAFT)
+  postType       String     @default("POST") @map("post_type") // POST, REEL, STORY, VIDEO, SHORT, TWEET
+  content        String?
+  mediaUrls      String[]   @default([]) @map("media_urls")
+  scheduledAt    DateTime?  @map("scheduled_at")
+  publishedAt    DateTime?  @map("published_at")
+  platformPostId String?    @map("platform_post_id")
+  errorMessage   String?    @map("error_message")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  deletedAt      DateTime?  @map("deleted_at")
+
+  // Relations
+  brand         Brand          @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  author        User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([brandId])
+  @@index([platform])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([createdAt])
+  @@map("posts")
+}
